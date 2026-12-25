@@ -6,9 +6,6 @@ set -euo pipefail
 state_file=/etc/dns-appliance/install.env
 output_dir=/var/lib/dns-appliance
 metrics_dir=/var/lib/prometheus/node-exporter
-token_file=/var/lib/dns-appliance/secrets/technitium-static-token
-[ -s "$token_file" ] || { echo "dns-appliance-health: missing API token" >&2; exit 1; }
-token=$(cat "$token_file")
 ROLE=
 ADDRESS=
 while IFS='=' read -r key value; do
@@ -26,9 +23,9 @@ probe() {
     fi
 }
 
+# Technitium answers this one API call from loopback without a session.
 probe_technitium() {
     curl --fail --silent --insecure --max-time 4 \
-        -H "Authorization: Bearer $token" \
         https://127.0.0.1:53443/api/dnsClient/healthCheck |
         jq -e '.status == "ok"'
 }

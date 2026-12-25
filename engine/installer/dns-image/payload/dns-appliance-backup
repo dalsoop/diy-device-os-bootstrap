@@ -18,8 +18,9 @@ partial=$output.partial
 plain=$(mktemp /var/tmp/dns-appliance-backup.XXXXXX.zip)
 trap 'rm -f "$plain" "$partial"' EXIT HUP INT TERM
 
-curl --fail --silent --show-error --insecure \
-    -H "Authorization: Bearer $token" \
+# The token travels only in a header supplied through curl's configuration on stdin.
+printf 'header = "Authorization: Bearer %s"\n' "$token" |
+    curl --config - --fail --silent --show-error --insecure \
     'https://127.0.0.1:53443/api/settings/backup?blockLists=true&logs=false&scopes=false&apps=true&stats=false&zones=true&allowedZones=true&blockedZones=true&dnsSettings=true&logSettings=true&authConfig=true' \
     -o "$plain"
 unzip -t "$plain" >/dev/null
