@@ -42,14 +42,27 @@ done
 declare -A address=( [dns01]=10.0.5.1 [dns02]=10.0.5.2 [dns03]=10.0.5.3 )
 declare -A token
 
+# Prints one line of a curl configuration. Tokens and passwords reach curl only
+# this way, on its stdin, never in its arguments.
+curl_option() {
+    value=${2//\\/\\\\}
+    printf '%s = "%s"\n' "$1" "${value//\"/\\\"}"
+}
+
+# api ROLE METHOD PATH [--secret-field NAME=VALUE] [CURL_ARGUMENTS...]
 api() {
     role=$1
     method=$2
     path=$3
     shift 3
-    response=$(curl --fail --silent --show-error --insecure \
-        -X "$method" -H "Authorization: Bearer ${token[$role]}" \
-        "https://${address[$role]}:53443$path" "$@")
+    options=$(curl_option header "Authorization: Bearer ${token[$role]}")
+    if [ "${1:-}" = --secret-field ]; then
+        options+=$'\n'$(curl_option data-urlencode "$2")
+        shift 2
+    fi
+    response=$(printf '%s\n' "$options" |
+        curl --config - --fail --silent --show-error --insecure \
+            -X "$method" "https://${address[$role]}:53443$path" "$@")
     status=$(jq -r '.status // empty' <<<"$response")
     [ "$status" = ok ] || {
         echo "cluster-bootstrap: $role $path failed" >&2
@@ -61,10 +74,11 @@ api() {
 
 for role in dns01 dns02 dns03; do
     password=$(cat "$credentials_dir/$role-admin-password")
-    response=$(curl --fail --silent --show-error --insecure \
-        -X POST --data-urlencode user=admin --data-urlencode pass="$password" \
-        --data-urlencode tokenName="cluster-bootstrap-$role" \
-        "https://${address[$role]}:53443/api/user/createToken")
+    response=$(curl_option data-urlencode "pass=$password" |
+        curl --config - --fail --silent --show-error --insecure \
+            -X POST --data-urlencode user=admin \
+            --data-urlencode tokenName="cluster-bootstrap-$role" \
+            "https://${address[$role]}:53443/api/user/createToken")
     token[$role]=$(jq -er '.token' <<<"$response")
 done
 
@@ -80,12 +94,12 @@ for role in dns02 dns03; do
     state=$(api "$role" GET '/api/admin/cluster/state?includeServerIpAddresses=true')
     if [ "$(jq -r '.response.clusterInitialized' <<<"$state")" != true ]; then
         api "$role" POST '/api/admin/cluster/initJoin' \
+            --secret-field "primaryNodePassword=$primary_password" \
             --data-urlencode "secondaryNodeIpAddresses=${address[$role]}" \
             --data-urlencode "primaryNodeUrl=https://dns01.$cluster_domain:53443/" \
             --data-urlencode "primaryNodeIpAddress=${address[dns01]}" \
             --data-urlencode 'ignoreCertificateErrors=true' \
-            --data-urlencode 'primaryNodeUsername=admin' \
-            --data-urlencode "primaryNodePassword=$primary_password" >/dev/null
+            --data-urlencode 'primaryNodeUsername=admin' >/dev/null
     fi
 done
 
@@ -105,7 +119,7 @@ create_user_if_missing() {
     if ! jq -e --arg user "$user" '.response.users[]? | select(.username == $user)' <<<"$users" >/dev/null; then
         password=$(openssl rand -base64 36 | tr -d '\n')
         api dns01 POST '/api/admin/users/create' \
-            --data-urlencode "user=$user" --data-urlencode "pass=$password" \
+            --secret-field "pass=$password" --data-urlencode "user=$user" \
             --data-urlencode "displayName=$user" >/dev/null
     fi
 }
@@ -132,15 +146,15 @@ set_section_permissions Zones \
     'agent-dns-reader|true|false|false|agent-dns-planner|true|false|false|agent-dns-applier|true|true|false'
 
 access_tmp=$(mktemp)
-trap 'rm -f "$access_tmp" "$output.partial"' EXIT HUP INT TERM
+trap 'rm -f "$access_tmp" "$access_tmp.next" "$output.partial"' EXIT HUP INT TERM
 jq -n --arg cluster_domain "$cluster_domain" \
     '{schema_version:1,cluster_domain:$cluster_domain,created_at:(now|todate),tokens:{}}' > "$access_tmp"
 for user in agent-dns-reader agent-dns-planner agent-dns-applier; do
     response=$(api dns01 POST '/api/admin/sessions/createToken' \
         --data-urlencode "user=$user" --data-urlencode "tokenName=git-managed-$user")
-    value=$(jq -er '.response.token' <<<"$response")
-    jq --arg user "$user" --arg value "$value" '.tokens[$user]=$value' \
-        "$access_tmp" > "$access_tmp.next"
+    jq --arg user "$user" --slurpfile access "$access_tmp" \
+        '(.response.token // error("no token")) as $value | $access[0] | .tokens[$user]=$value' \
+        <<<"$response" > "$access_tmp.next"
     mv "$access_tmp.next" "$access_tmp"
 done
 age -r "$recipient" -o "$output.partial" "$access_tmp"

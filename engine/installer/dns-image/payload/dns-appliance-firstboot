@@ -155,9 +155,9 @@ wait_for() {
     fail "$name did not become healthy"
 }
 
+# Technitium answers this one API call from loopback without a session.
 technitium_health() {
     curl --fail --silent --show-error --insecure \
-        -H "Authorization: Bearer $(cat "$technitium_token")" \
         https://127.0.0.1:53443/api/dnsClient/healthCheck |
         jq -e '.status == "ok"'
 }

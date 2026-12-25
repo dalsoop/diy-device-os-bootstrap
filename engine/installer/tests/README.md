@@ -27,8 +27,13 @@ The reviewed-mode cases cover:
 `repository-contract.sh` validates immutable source lock shapes, required
 artifacts, executable modes, the enrollment schema, and the presence of the
 first-boot safety contracts. GitHub Actions runs the installer, management,
-Tailscale enrollment, media-catalog, and repository-contract simulations plus
+credential-argument, Tailscale enrollment, media-catalog, and repository-contract simulations plus
 ShellCheck and Python syntax validation.
+
+`credential-argument-simulation.sh` runs `dnsctl`, `restore-node`,
+`cluster-bootstrap`, and `dns-appliance-backup` against a fake Technitium API
+and proves that every token and password reaches `curl` on its stdin, unchanged,
+and none appears in a process argument or the output.
 
 `repository-contract.sh` also runs the documentation check over every tracked
 text file; `repository-contract.sh --documentation-only <checkout>` runs only

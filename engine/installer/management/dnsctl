@@ -28,6 +28,7 @@ command=${1:-}
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/dnsctl.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
 
+# The token travels only in a header supplied through curl's configuration on stdin.
 api() {
     method=$1
     path=$2
@@ -40,8 +41,9 @@ api() {
         }
         tls_options=(--cacert "$ca_file")
     fi
-    curl --fail --silent --show-error "${tls_options[@]}" -X "$method" \
-        -H "Authorization: Bearer $token" "$url$path" "$@"
+    printf 'header = "Authorization: Bearer %s"\n' "$token" |
+        curl --config - --fail --silent --show-error "${tls_options[@]}" \
+            -X "$method" "$url$path" "$@"
 }
 
 audit() {

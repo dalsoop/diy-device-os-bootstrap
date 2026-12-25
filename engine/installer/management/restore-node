@@ -36,8 +36,9 @@ trap 'rm -f "$plain"' EXIT HUP INT TERM
 age -d -i "$identity" -o "$plain" "$backup"
 unzip -t "$plain" >/dev/null
 
-response=$(curl --fail --silent --show-error --insecure -X POST \
-    -H "Authorization: Bearer $token" \
+# The token travels only in a header supplied through curl's configuration on stdin.
+response=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+    curl --config - --fail --silent --show-error --insecure -X POST \
     "$url/api/settings/restore?blockLists=true&logs=false&scopes=false&apps=true&stats=false&zones=true&allowedZones=true&blockedZones=true&dnsSettings=true&logSettings=true&deleteExistingFiles=false&authConfig=true" \
     -F "file=@$plain;type=application/zip")
 [ "$(jq -r '.status' <<<"$response")" = ok ] || {

@@ -303,6 +303,7 @@ jobs:
         run: |
           tests/install-gate-simulation.sh
           tests/management-simulation.sh
+          tests/credential-argument-simulation.sh
           tests/tailscale-enrollment-simulation.sh
           tests/dns-license-simulation.sh
           tests/license-policy-simulation.sh

@@ -114,6 +114,7 @@ for file in \
     engine/installer/tests/image-builder-simulation.sh \
     engine/installer/tests/macos-writer-simulation.sh \
     engine/installer/tests/management-simulation.sh \
+    engine/installer/tests/credential-argument-simulation.sh \
     engine/installer/tests/documentation-check-simulation.sh \
     engine/world/bin/resolve-world \
     engine/world/bin/record-usb-event \
@@ -183,7 +184,11 @@ grep -q 'ConditionPathExists=!/var/lib/dns-appliance/COMPLETE' \
     "$repo_root/dns-image/payload/dns-appliance-firstboot.service"
 grep -q 'DNS-ENROLL' "$repo_root/dns-image/payload/dns-appliance-firstboot"
 grep -q 'previous_generation' "$repo_root/dns-image/scripts/install-gate"
-grep -q 'Authorization: Bearer' "$repo_root/dns-image/payload/dns-appliance-health"
+if grep -rnE -- "(-H|--header)[ =][\"']?[A-Za-z-]*(Authorization|Token|Key):" \
+    "$repo_root/dns-image" "$repo_root/management"; then
+    echo "repository-contract: a credential header is passed as a process argument" >&2
+    exit 1
+fi
 grep -q 'unzip -t' "$repo_root/dns-image/payload/dns-appliance-backup"
 grep -q 'iifname "tailscale0"' "$repo_root/dns-image/payload/nftables.conf"
 grep -q 'preauthorized:true' "$repo_root/management/tailscale-enroll"
